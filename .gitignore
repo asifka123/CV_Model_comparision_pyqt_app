@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+comparison_results/
+sample_dataset/
+.pytest_cache/
+.venv/
