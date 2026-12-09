@@ -5,9 +5,9 @@ from pathlib import Path
 from typing import List, Optional
 
 import numpy as np
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QKeySequence, QPainter, QShortcut
-from PyQt6.QtWidgets import (QCheckBox, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QGridLayout,
+from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
+from PyQt6.QtWidgets import (QCheckBox, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene, QGraphicsView, QGridLayout,
                              QHBoxLayout, QLabel, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
                              QWidget, QHeaderView)
 
@@ -19,12 +19,25 @@ from utils.visualization import draw_comparison, draw_predictions
 
 class ImageView(QGraphicsView):
     zoomed = pyqtSignal(float)
+    roi_changed = pyqtSignal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._scene = QGraphicsScene(self)
         self._item = QGraphicsPixmapItem()
         self._scene.addItem(self._item)
+        self._roi_item = QGraphicsRectItem()
+        pen = QPen(QColor("#00E5FF"), 2, Qt.PenStyle.SolidLine)
+        pen.setCosmetic(True)
+        self._roi_item.setPen(pen)
+        self._roi_item.setBrush(QColor(0, 229, 255, 30))
+        self._roi_item.setZValue(10)
+        self._roi_item.setVisible(False)
+        self._scene.addItem(self._roi_item)
+        self._roi_mode = False
+        self._drawing_roi = False
+        self._roi_origin = QPointF()
+        self._roi_rect: Optional[QRectF] = None
         self.setScene(self._scene)
         self.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
@@ -65,6 +78,71 @@ class ImageView(QGraphicsView):
 
     def wheelEvent(self, e) -> None:
         self.zoom_by(1.2 if e.angleDelta().y() > 0 else 1 / 1.2)
+
+    def set_roi_mode(self, enabled: bool) -> None:
+        self._roi_mode = enabled
+        self._drawing_roi = False
+        if enabled:
+            self.setDragMode(QGraphicsView.DragMode.NoDrag)
+            self.viewport().setCursor(Qt.CursorShape.CrossCursor)
+        else:
+            self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+            self.viewport().unsetCursor()
+
+    def set_roi(self, rect: Optional[QRectF]) -> None:
+        self._roi_rect = QRectF(rect) if rect is not None else None
+        if self._roi_rect is None or self._roi_rect.isEmpty():
+            self._roi_item.setVisible(False)
+        else:
+            self._roi_item.setRect(self._roi_rect)
+            self._roi_item.setVisible(True)
+
+    def get_roi(self) -> Optional[QRectF]:
+        return QRectF(self._roi_rect) if self._roi_rect is not None else None
+
+    def clear_roi(self) -> None:
+        self.set_roi(None)
+
+    def _clamp_to_image(self, pt: QPointF) -> QPointF:
+        bounds = self._item.boundingRect()
+        if bounds.isEmpty():
+            return pt
+        x = max(bounds.left(), min(pt.x(), bounds.right()))
+        y = max(bounds.top(), min(pt.y(), bounds.bottom()))
+        return QPointF(x, y)
+
+    def mousePressEvent(self, e) -> None:
+        if self._roi_mode and e.button() == Qt.MouseButton.LeftButton:
+            pt = self._clamp_to_image(self.mapToScene(e.pos()))
+            self._roi_origin = pt
+            self._drawing_roi = True
+            self.set_roi(QRectF(pt, pt))
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:
+        if self._drawing_roi:
+            pt = self._clamp_to_image(self.mapToScene(e.pos()))
+            self.set_roi(QRectF(self._roi_origin, pt).normalized())
+            e.accept()
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e) -> None:
+        if self._drawing_roi and e.button() == Qt.MouseButton.LeftButton:
+            self._drawing_roi = False
+            pt = self._clamp_to_image(self.mapToScene(e.pos()))
+            rect = QRectF(self._roi_origin, pt).normalized()
+            if rect.width() < 2 or rect.height() < 2:
+                self.set_roi(None)
+                self.roi_changed.emit(None)
+            else:
+                self.set_roi(rect)
+                self.roi_changed.emit(rect)
+            e.accept()
+            return
+        super().mouseReleaseEvent(e)
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)

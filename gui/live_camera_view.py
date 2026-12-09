@@ -57,10 +57,13 @@ class LiveCameraView(View):
         row2 = QHBoxLayout()
         self.b_start, self.b_stop = QPushButton("Start camera"), QPushButton("Stop camera")
         self.b_pause, self.b_shot, self.b_rec = QPushButton("Pause processing"), QPushButton("Screenshot"), QPushButton("Record video")
+        self.b_roi, self.b_clear_roi = QPushButton("Draw ROI"), QPushButton("Clear ROI")
+        self.b_roi.setCheckable(True)
+        self.b_clear_roi.setEnabled(False)
         self.b_start.setObjectName("primary")
         self.cb_save = QCheckBox("Save disagreements")
         self.cb_save.setChecked(s.save_disagreements)
-        for b in (self.b_start, self.b_stop, self.b_pause, self.b_shot, self.b_rec, self.cb_save):
+        for b in (self.b_start, self.b_stop, self.b_pause, self.b_shot, self.b_rec, self.b_roi, self.b_clear_roi, self.cb_save):
             row2.addWidget(b)
         self.status = QLabel("Camera stopped")
         row2.addWidget(self.status, 1)
@@ -90,6 +93,10 @@ class LiveCameraView(View):
         self.b_pause.clicked.connect(self.toggle_pause)
         self.b_shot.clicked.connect(self.screenshot)
         self.b_rec.clicked.connect(self.toggle_record)
+        self.b_roi.toggled.connect(self._toggle_roi_mode)
+        self.b_clear_roi.clicked.connect(self._clear_roi)
+        for v in (self.v_a, self.v_b, self.v_c):
+            v.roi_changed.connect(self._on_roi_changed)
         self._enable(False)
         self.refresh_cameras()
         self.ui_timer = QTimer(self)
@@ -246,6 +253,18 @@ class LiveCameraView(View):
             set_status(self.status, f"Video saved: {Path(self.rec.path).name} ({self.rec.written} frames)", "ok")
             self.rec = None
         self.b_rec.setText("Record video")
+
+    def _toggle_roi_mode(self, enabled: bool):
+        for v in (self.v_a, self.v_b, self.v_c):
+            v.set_roi_mode(enabled)
+
+    def _on_roi_changed(self, rect):
+        for v in (self.v_a, self.v_b, self.v_c):
+            v.set_roi(rect)
+        self.b_clear_roi.setEnabled(rect is not None)
+
+    def _clear_roi(self):
+        self._on_roi_changed(None)
 
     def shutdown(self):
         self.stop()

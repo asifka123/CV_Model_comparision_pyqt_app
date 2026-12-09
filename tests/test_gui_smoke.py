@@ -37,3 +37,38 @@ def test_window_builds_and_viewer_renders(tmp_path, monkeypatch):
         win.go(i)
     app.processEvents()
     win.close()
+
+
+def test_live_camera_roi_sync(tmp_path, monkeypatch):
+    from PyQt6.QtCore import QRectF
+    from PyQt6.QtWidgets import QApplication
+    import config.settings as cs
+    monkeypatch.setattr(cs, "DB_FILE", tmp_path / "h_roi.sqlite")
+    from core.model_manager import AppContext
+    from gui.live_camera_view import LiveCameraView
+    from storage.database import Database
+
+    app = QApplication.instance() or QApplication([])
+    ctx = AppContext()
+    ctx.settings.output_dir = str(tmp_path)
+    ctx.db.close()
+    ctx.db = Database(tmp_path / "h_roi.sqlite")
+    view = LiveCameraView(ctx)
+
+    assert not view.b_clear_roi.isEnabled()
+    view.b_roi.setChecked(True)
+    assert view.v_a._roi_mode and view.v_b._roi_mode and view.v_c._roi_mode
+
+    roi = QRectF(10, 20, 100, 80)
+    view.v_a.roi_changed.emit(roi)
+    assert view.v_a.get_roi() == roi
+    assert view.v_b.get_roi() == roi
+    assert view.v_c.get_roi() == roi
+    assert view.b_clear_roi.isEnabled()
+
+    view.b_clear_roi.click()
+    assert view.v_a.get_roi() is None
+    assert view.v_b.get_roi() is None
+    assert view.v_c.get_roi() is None
+    assert not view.b_clear_roi.isEnabled()
+    view.shutdown()
